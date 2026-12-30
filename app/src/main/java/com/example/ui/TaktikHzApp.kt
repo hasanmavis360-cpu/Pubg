@@ -20,10 +20,12 @@ import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -50,7 +52,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.firebase.CloudSyncViewModel
+import com.example.ui.ai.AiCoachScreen
+import com.example.ui.ai.AiCoachViewModel
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.GameLauncherScreen
 import com.example.ui.screens.ScopeTestScreen
@@ -58,6 +64,7 @@ import com.example.ui.screens.SensitivityScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.VoltCyan
+import com.google.firebase.auth.FirebaseUser
 
 private enum class AppTab(
     val labelRes: Int,
@@ -74,14 +81,22 @@ private enum class AppTab(
 @Composable
 fun TaktikHzApp(
     viewModel: TaktikHzViewModel,
+    cloudViewModel: CloudSyncViewModel,
+    currentUser: FirebaseUser,
+    onSignOut: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cloudProfilesState by cloudViewModel.profilesState.collectAsStateWithLifecycle()
+    val isCloudSyncing by cloudViewModel.isSyncing.collectAsStateWithLifecycle()
+    val cloudMessage by cloudViewModel.syncStatusMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val aiCoachViewModel: AiCoachViewModel = viewModel()
     var currentTab by remember { mutableStateOf(AppTab.DASHBOARD) }
     var showGameLauncher by remember { mutableStateOf(false) }
+    var showAiCoach by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = currentTab != AppTab.DASHBOARD && !showGameLauncher) {
+    BackHandler(enabled = currentTab != AppTab.DASHBOARD && !showGameLauncher && !showAiCoach) {
         currentTab = AppTab.DASHBOARD
     }
 
@@ -90,6 +105,14 @@ fun TaktikHzApp(
         if (!message.isNullOrBlank()) {
             snackbarHostState.showSnackbar(message)
             viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(cloudMessage) {
+        val msg = cloudMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            cloudViewModel.clearSyncMessage()
         }
     }
 
@@ -132,6 +155,27 @@ fun TaktikHzApp(
         return
     }
 
+    if (showAiCoach) {
+        AiCoachScreen(
+            state = state,
+            aiViewModel = aiCoachViewModel,
+            onBack = { showAiCoach = false },
+            onApplyRecommendation = { rec ->
+                viewModel.applyAiRecommendation(
+                    recommendedHz = rec.recommendedHz,
+                    globalReductionPct = rec.globalReductionPct,
+                    tppReductionPct = rec.tppReductionPct,
+                    fppReductionPct = rec.fppReductionPct,
+                    scopeReductionPct = rec.scopeReductionPct,
+                    recoilBalancePct = rec.recoilBalancePct,
+                    gyroTarget = rec.gyroTarget,
+                )
+                showAiCoach = false
+            },
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -140,6 +184,21 @@ fun TaktikHzApp(
             containerColor = ObsidianBg,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = { showAiCoach = true },
+                    containerColor = VoltCyan,
+                    contentColor = ObsidianBg,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Taktik Koç",
+                        )
+                    },
+                    text = { Text("Taktik Koç") },
+                    modifier = Modifier.testTag("open_ai_coach_fab"),
+                )
+            },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar(
@@ -255,12 +314,47 @@ fun TaktikHzApp(
                             onApplyGyro500All = viewModel::applyGyro500ToAll,
                             onAdjustBase = viewModel::adjustBaseSlotValue,
                             onResetDefaults = viewModel::resetSensitivityDefaults,
-                            onSaveProfile = viewModel::saveCustomProfile,
+                            onSaveProfile = { name ->
+                                val saved = viewModel.createAndSaveCustomProfile(name)
+                                if (saved != null) {
+                                    cloudViewModel.syncNewProfile(
+                                        profile = saved,
+                                        gyroBoost500 = state.sensitivity.gyroBoost500Enabled,
+                                        gyroBoostTarget = state.sensitivity.gyroBoostTarget,
+                                        targetHz = state.stabilizer.targetHz,
+                                    )
+                                }
+                            },
                             onLoadProfile = viewModel::loadSavedProfile,
                             onDeleteProfile = viewModel::deleteSavedProfile,
                             onCopyTable = onCopyTable,
                             onShareTable = onShareTable,
                             onOpenGameLauncher = { showGameLauncher = true },
+                            cloudProfilesState = cloudProfilesState,
+                            isCloudSyncing = isCloudSyncing,
+                            onSyncAllToCloud = {
+                                cloudViewModel.syncAllLocalProfiles(
+                                    profiles = state.savedProfiles,
+                                    gyroBoost500 = state.sensitivity.gyroBoost500Enabled,
+                                    gyroBoostTarget = state.sensitivity.gyroBoostTarget,
+                                    targetHz = state.stabilizer.targetHz,
+                                )
+                            },
+                            onLoadCloudProfile = { cp ->
+                                viewModel.loadCloudProfile(
+                                    id = cp.id,
+                                    name = cp.name,
+                                    globalReductionPct = cp.globalReductionPct,
+                                    tppReductionPct = cp.tppReductionPct,
+                                    fppReductionPct = cp.fppReductionPct,
+                                    scopeReductionPct = cp.scopeReductionPct,
+                                    recoilBalancePct = cp.recoilBalancePct,
+                                    gyroBoost500 = cp.gyroBoost500,
+                                    gyroBoostTarget = cp.gyroBoostTarget,
+                                    targetHz = cp.targetHz,
+                                )
+                            },
+                            onDeleteCloudProfile = cloudViewModel::deleteCloudProfile,
                             modifier = contentModifier,
                         )
 
@@ -279,6 +373,17 @@ fun TaktikHzApp(
                             onOpenBatterySettings = viewModel::openBatteryOptimizationSettings,
                             onLaunchPubg = { showGameLauncher = true },
                             onSelectHz = viewModel::selectTargetHz,
+                            onRefreshShizuku = viewModel::refreshShizuku,
+                            onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                            onOpenShizukuApp = viewModel::openShizukuApp,
+                            onLockSystemHzShizuku = { viewModel.lockSystemHzWithShizuku() },
+                            onResetSystemHzShizuku = viewModel::resetSystemHzWithShizuku,
+                            onSetAnimScaleShizuku = viewModel::applyAnimScaleWithShizuku,
+                            userDisplayName = currentUser.displayName,
+                            userEmail = currentUser.email,
+                            isCloudSyncing = isCloudSyncing,
+                            onSyncPrefsToCloud = { cloudViewModel.syncStabilizerPrefs(state.stabilizer) },
+                            onSignOut = onSignOut,
                             modifier = contentModifier,
                         )
                     }

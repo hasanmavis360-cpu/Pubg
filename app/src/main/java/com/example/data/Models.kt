@@ -248,6 +248,22 @@ data class ChecklistItem(
     val checked: Boolean = false,
 )
 
+enum class ShizukuStatus(val label: String) {
+    NOT_INSTALLED("Yüklü Değil"),
+    NOT_RUNNING("Servis Kapalı"),
+    PERMISSION_NEEDED("İzin Gerekli"),
+    CONNECTED("Bağlı"),
+}
+
+data class ShizukuState(
+    val status: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
+    val version: Int = 0,
+    val uid: Int = -1,
+    val systemHzLocked: Int? = null,
+    val animationScale: Float? = null,
+    val lastLog: String = "Durum kontrol ediliyor...",
+)
+
 data class TaktikUiState(
     val stabilizer: StabilizerSettings = StabilizerSettings(),
     val sensitivity: SensitivityConfig = SensitivityConfig(),
@@ -261,6 +277,7 @@ data class TaktikUiState(
     val statusMessage: String? = null,
     val selectedTestSlot: ScopeSlot = ScopeSlot.FPP_FREE,
     val compareBalancedInLab: Boolean = true,
+    val shizuku: ShizukuState = ShizukuState(),
 )
 
 fun defaultChecklist(): List<ChecklistItem> = listOf(

@@ -19,6 +19,7 @@ import com.example.data.defaultChecklist
 import com.example.system.DisplayRefreshController
 import com.example.system.FrameRateMonitor
 import com.example.system.PerformanceOptimizer
+import com.example.system.ShizukuManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,7 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
     private val repository = SettingsRepository(application)
     val displayController = DisplayRefreshController(application)
     val optimizer = PerformanceOptimizer(application)
+    val shizukuManager = ShizukuManager(application)
     val frameMonitor = FrameRateMonitor(
         refreshReader = { displayController.getCurrentRefreshRate() },
         onFrameDurationNanos = { ns -> optimizer.reportFrameDurationNanos(ns) },
@@ -81,6 +83,12 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        viewModelScope.launch {
+            shizukuManager.state.collect { shizukuState ->
+                _uiState.update { it.copy(shizuku = shizukuState) }
+            }
+        }
+
         // Refresh device telemetry (RAM, battery temperature, thermal status) periodically
         viewModelScope.launch {
             while (isActive) {
@@ -92,12 +100,14 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
 
     fun attachActivity(activity: Activity) {
         activityRef = WeakReference(activity)
+        shizukuManager.registerListeners()
         refreshDisplayCapabilities()
         applyActiveOptimizations()
         frameMonitor.start()
     }
 
     fun onHostResume() {
+        shizukuManager.refreshStatus()
         refreshDisplayCapabilities()
         refreshTelemetry()
         applyActiveOptimizations()
@@ -160,16 +170,66 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
     fun selectTargetHz(hz: Int) {
         val maxPanelHz = displayController.getMaxSupportedHz(_uiState.value.supportedModes)
         updateStabilizer { it.copy(targetHz = hz, lockRefreshRate = true) }
-        val msg = if (hz > maxPanelHz) {
-            "${hz} Hz kilidi istendi (ekran paneli maks ${maxPanelHz} Hz destekliyor)"
+        if (_uiState.value.shizuku.status == com.example.data.ShizukuStatus.CONNECTED) {
+            viewModelScope.launch {
+                val (_, msg) = shizukuManager.lockSystemRefreshRate(hz)
+                postMessage(msg)
+            }
         } else {
-            "Ekran ${hz} Hz yenileme hızına kilitlendi"
+            val msg = if (hz > maxPanelHz) {
+                "${hz} Hz kilidi istendi (ekran paneli maks ${maxPanelHz} Hz destekliyor)"
+            } else {
+                "Ekran ${hz} Hz yenileme hızına kilitlendi"
+            }
+            postMessage(msg)
         }
-        postMessage(msg)
     }
 
     fun lockTo120Hz() {
         selectTargetHz(120)
+    }
+
+    // Shizuku Controls
+    fun refreshShizuku() {
+        shizukuManager.refreshStatus()
+        postMessage("Shizuku durumu güncellendi")
+    }
+
+    fun requestShizukuPermission() {
+        val ok = shizukuManager.requestPermission()
+        if (!ok) {
+            if (!shizukuManager.isShizukuInstalled()) {
+                postMessage("Shizuku cihazda yüklü değil")
+            } else {
+                postMessage("Önce Shizuku servisini başlatın")
+            }
+        }
+    }
+
+    fun openShizukuApp() {
+        val ok = shizukuManager.openShizukuApp()
+        if (!ok) postMessage("Shizuku uygulaması bulunamadı")
+    }
+
+    fun lockSystemHzWithShizuku(hz: Int = _uiState.value.stabilizer.targetHz) {
+        viewModelScope.launch {
+            val (_, msg) = shizukuManager.lockSystemRefreshRate(hz)
+            postMessage(msg)
+        }
+    }
+
+    fun resetSystemHzWithShizuku() {
+        viewModelScope.launch {
+            val (_, msg) = shizukuManager.resetSystemRefreshRate()
+            postMessage(msg)
+        }
+    }
+
+    fun applyAnimScaleWithShizuku(scale: Float) {
+        viewModelScope.launch {
+            val (_, msg) = shizukuManager.setSystemAnimationScale(scale)
+            postMessage(msg)
+        }
     }
 
     fun setLockRefreshRate(enabled: Boolean) {
@@ -330,8 +390,12 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveCustomProfile(name: String) {
+        createAndSaveCustomProfile(name)
+    }
+
+    fun createAndSaveCustomProfile(name: String): SavedProfile? {
         val trimmed = name.trim().take(24)
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) return null
         val s = _uiState.value.sensitivity
         val newProfile = SavedProfile(
             id = UUID.randomUUID().toString().take(8),
@@ -347,6 +411,7 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(savedProfiles = updated) }
         viewModelScope.launch { repository.saveProfiles(updated) }
         postMessage("\"$trimmed\" kaydedildi")
+        return newProfile
     }
 
     fun loadSavedProfile(profile: SavedProfile) {
@@ -361,6 +426,63 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
             )
         }
         postMessage("\"${profile.name}\" yüklendi")
+    }
+
+    fun loadCloudProfile(
+        id: String,
+        name: String,
+        globalReductionPct: Int,
+        tppReductionPct: Int,
+        fppReductionPct: Int,
+        scopeReductionPct: Int,
+        recoilBalancePct: Int,
+        gyroBoost500: Boolean,
+        gyroBoostTarget: Int,
+        targetHz: Int,
+    ) {
+        updateSensitivity { c ->
+            c.copy(
+                globalReductionPct = globalReductionPct.coerceIn(0, 50),
+                tppReductionPct = tppReductionPct.coerceIn(0, 55),
+                fppReductionPct = fppReductionPct.coerceIn(0, 55),
+                scopeReductionPct = scopeReductionPct.coerceIn(0, 60),
+                recoilBalancePct = recoilBalancePct.coerceIn(0, 50),
+                gyroBoost500Enabled = gyroBoost500,
+                gyroBoostTarget = gyroBoostTarget.coerceIn(400, 500),
+                gyroEnabled = if (gyroBoost500) true else c.gyroEnabled,
+                activePresetId = id,
+            )
+        }
+        if (targetHz in 60..165) {
+            updateStabilizer { it.copy(targetHz = targetHz, lockRefreshRate = true) }
+        }
+        postMessage("\"$name\" buluttan yüklendi")
+    }
+
+    fun applyAiRecommendation(
+        recommendedHz: Int,
+        globalReductionPct: Int,
+        tppReductionPct: Int,
+        fppReductionPct: Int,
+        scopeReductionPct: Int,
+        recoilBalancePct: Int,
+        gyroTarget: Int,
+    ) {
+        updateSensitivity { c ->
+            c.copy(
+                globalReductionPct = globalReductionPct.coerceIn(0, 50),
+                tppReductionPct = tppReductionPct.coerceIn(0, 55),
+                fppReductionPct = fppReductionPct.coerceIn(0, 55),
+                scopeReductionPct = scopeReductionPct.coerceIn(0, 60),
+                recoilBalancePct = recoilBalancePct.coerceIn(0, 50),
+                gyroEnabled = true,
+                gyroBoost500Enabled = gyroTarget > 400,
+                gyroBoostTarget = gyroTarget.coerceIn(400, 500),
+                activePresetId = "custom",
+            )
+        }
+        selectTargetHz(recommendedHz.coerceIn(60, 165))
+        postMessage("Taktik Koç önerisi uygulandı (${recommendedHz} Hz)")
     }
 
     fun deleteSavedProfile(profileId: String) {
@@ -417,9 +539,15 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun prepareGameEngine() {
+        shizukuManager.refreshStatus()
         refreshDisplayCapabilities()
         refreshTelemetry()
         applyActiveOptimizations()
+        if (_uiState.value.shizuku.status == com.example.data.ShizukuStatus.CONNECTED) {
+            viewModelScope.launch {
+                shizukuManager.lockSystemRefreshRate(_uiState.value.stabilizer.targetHz)
+            }
+        }
     }
 
     fun launchPubgReturningResult(): Boolean {
@@ -440,6 +568,7 @@ class TaktikHzViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        shizukuManager.unregisterListeners()
         frameMonitor.stop()
         optimizer.releaseHintSession()
         super.onCleared()

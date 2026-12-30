@@ -1,0 +1,70 @@
+{
+  "entities": {
+    "CloudProfile": {
+      "title": "CloudSensitivityProfile",
+      "description": "User-saved sensitivity, recoil reduction, 500% gyroscope, and refresh rate profile synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Profile display name (1-30 chars)." },
+        "globalReductionPct": { "type": "integer", "description": "Global reduction percentage (0-50)." },
+        "tppReductionPct": { "type": "integer", "description": "TPP reduction percentage (0-55)." },
+        "fppReductionPct": { "type": "integer", "description": "FPP 1st-person reduction percentage (0-55)." },
+        "scopeReductionPct": { "type": "integer", "description": "Scope reduction percentage (0-60)." },
+        "recoilBalancePct": { "type": "integer", "description": "ADS recoil balance percentage (0-50)." },
+        "gyroBoost500": { "type": "boolean", "description": "Whether 500% gyroscope boost mode is enabled." },
+        "gyroBoostTarget": { "type": "integer", "description": "Gyroscope target cap (400-500)." },
+        "targetHz": { "type": "integer", "description": "Preferred screen refresh rate target (60-165)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "name",
+        "globalReductionPct",
+        "tppReductionPct",
+        "fppReductionPct",
+        "scopeReductionPct",
+        "recoilBalancePct",
+        "gyroBoost500",
+        "gyroBoostTarget",
+        "targetHz",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudPrefs": {
+      "title": "CloudStabilizerPrefs",
+      "description": "User's synced stabilizer and display refresh rate preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "targetHz": { "type": "integer", "description": "Target screen refresh rate (60-165)." },
+        "lockRefreshRate": { "type": "boolean", "description": "Keep refresh rate locked." },
+        "sustainedPerformance": { "type": "boolean", "description": "Sustained performance mode toggle." },
+        "performanceHintEnabled": { "type": "boolean", "description": "ADPF performance hint session toggle." },
+        "thermalGuardEnabled": { "type": "boolean", "description": "Thermal guard recommendation toggle." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "targetHz",
+        "lockRefreshRate",
+        "sustainedPerformance",
+        "performanceHintEnabled",
+        "thermalGuardEnabled",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CloudProfile" },
+      "description": "Per-user sensitivity and gyroscope profiles."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/CloudPrefs" },
+      "description": "Per-user stabilizer settings document (settings)."
+    }
+  }
+}

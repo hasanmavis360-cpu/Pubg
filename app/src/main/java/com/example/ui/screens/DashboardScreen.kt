@@ -247,6 +247,26 @@ fun DashboardScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Shizuku Sistem Kilidi",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    StatusPill(
+                        text = state.shizuku.status.label,
+                        accentColor = when (state.shizuku.status) {
+                            com.example.data.ShizukuStatus.CONNECTED -> LockEmerald
+                            com.example.data.ShizukuStatus.PERMISSION_NEEDED -> RadarAmber
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 OptimizationToggleRow(
                     icon = Icons.Rounded.DisplaySettings,
                     title = "Sabit Yenileme Kilidi",

@@ -293,10 +293,10 @@ fun GameLauncherScreen(
                 )
                 EngineStatTile(
                     icon = Icons.Rounded.Speed,
-                    label = "FPS MODU",
+                    label = "FPS · SHİZUKU",
                     value = if (state.stabilizer.sustainedPerformance) "KARARLI" else "OTO",
-                    detail = "Skor: %${state.fps.stabilityScore}",
-                    accent = LockEmerald,
+                    detail = "Shizuku: ${state.shizuku.status.label}",
+                    accent = if (state.shizuku.status == com.example.data.ShizukuStatus.CONNECTED) LockEmerald else VoltCyan,
                     modifier = Modifier.weight(1f),
                 )
             }

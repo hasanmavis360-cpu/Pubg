@@ -1,0 +1,141 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCloudProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 30 &&
+             data.globalReductionPct is int &&
+             data.globalReductionPct >= 0 &&
+             data.globalReductionPct <= 50 &&
+             data.tppReductionPct is int &&
+             data.tppReductionPct >= 0 &&
+             data.tppReductionPct <= 55 &&
+             data.fppReductionPct is int &&
+             data.fppReductionPct >= 0 &&
+             data.fppReductionPct <= 55 &&
+             data.scopeReductionPct is int &&
+             data.scopeReductionPct >= 0 &&
+             data.scopeReductionPct <= 60 &&
+             data.recoilBalancePct is int &&
+             data.recoilBalancePct >= 0 &&
+             data.recoilBalancePct <= 50 &&
+             data.gyroBoost500 is bool &&
+             data.gyroBoostTarget is int &&
+             data.gyroBoostTarget >= 400 &&
+             data.gyroBoostTarget <= 500 &&
+             data.targetHz is int &&
+             data.targetHz >= 60 &&
+             data.targetHz <= 165 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidCloudPrefs(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.targetHz is int &&
+             data.targetHz >= 60 &&
+             data.targetHz <= 165 &&
+             data.lockRefreshRate is bool &&
+             data.sustainedPerformance is bool &&
+             data.performanceHintEnabled is bool &&
+             data.thermalGuardEnabled is bool &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/profiles/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'globalReductionPct', 'tppReductionPct',
+                         'fppReductionPct', 'scopeReductionPct', 'recoilBalancePct',
+                         'gyroBoost500', 'gyroBoostTarget', 'targetHz', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'globalReductionPct', 'tppReductionPct',
+                         'fppReductionPct', 'scopeReductionPct', 'recoilBalancePct',
+                         'gyroBoost500', 'gyroBoostTarget', 'targetHz', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCloudProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       isValidCloudProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'globalReductionPct', 'tppReductionPct',
+                         'fppReductionPct', 'scopeReductionPct', 'recoilBalancePct',
+                         'gyroBoost500', 'gyroBoostTarget', 'targetHz', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isOwner(userId) && prefId == 'settings';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       prefId == 'settings' &&
+                       incoming().keys().hasAll([
+                         'userId', 'targetHz', 'lockRefreshRate',
+                         'sustainedPerformance', 'performanceHintEnabled',
+                         'thermalGuardEnabled', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'targetHz', 'lockRefreshRate',
+                         'sustainedPerformance', 'performanceHintEnabled',
+                         'thermalGuardEnabled', 'updatedAt'
+                       ]) &&
+                       isValidCloudPrefs(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       prefId == 'settings' &&
+                       isValidCloudPrefs(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'targetHz', 'lockRefreshRate', 'sustainedPerformance',
+                         'performanceHintEnabled', 'thermalGuardEnabled', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && prefId == 'settings';
+    }
+  }
+}

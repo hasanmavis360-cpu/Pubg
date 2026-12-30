@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Remove
@@ -66,6 +68,8 @@ import com.example.data.ScopeSlot
 import com.example.data.SensitivityCalculator
 import com.example.data.SensitivityCategory
 import com.example.data.TaktikUiState
+import com.example.firebase.CloudProfile
+import com.example.firebase.CloudUiState
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TacticalCard
@@ -95,6 +99,11 @@ fun SensitivityScreen(
     onCopyTable: () -> Unit,
     onShareTable: () -> Unit,
     onOpenGameLauncher: () -> Unit,
+    cloudProfilesState: CloudUiState<List<CloudProfile>> = CloudUiState.Loading,
+    isCloudSyncing: Boolean = false,
+    onSyncAllToCloud: () -> Unit = {},
+    onLoadCloudProfile: (CloudProfile) -> Unit = {},
+    onDeleteCloudProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val config = state.sensitivity
@@ -541,11 +550,124 @@ fun SensitivityScreen(
             )
         }
 
-        // Saved User Profiles
+        // Saved User Profiles (Cloud + Local)
+        item {
+            TacticalCard(
+                borderColor = VoltCyan.copy(alpha = 0.35f),
+            ) {
+                SectionHeader(
+                    title = "Bulut Profillerim",
+                    subtitle = when (cloudProfilesState) {
+                        is CloudUiState.Loading -> "Bulut senkronize ediliyor..."
+                        is CloudUiState.Error -> cloudProfilesState.message
+                        is CloudUiState.Success -> "${cloudProfilesState.data.size} profil hesabınızda yedekli"
+                    },
+                    trailing = {
+                        StatusPill(
+                            text = if (isCloudSyncing) "EŞİTLENİYOR" else "BULUT",
+                            accentColor = if (cloudProfilesState is CloudUiState.Error) SignalCoral else VoltCyan,
+                        )
+                    },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                when (cloudProfilesState) {
+                    is CloudUiState.Loading -> {
+                        Text(
+                            text = "Bulut profilleri yükleniyor...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    is CloudUiState.Error -> {
+                        Text(
+                            text = cloudProfilesState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SignalCoral,
+                        )
+                    }
+                    is CloudUiState.Success -> {
+                        val cloudList = cloudProfilesState.data
+                        if (cloudList.isEmpty()) {
+                            Text(
+                                text = "Hesabınızda henüz yedeklenmiş profil yok. Yeni kaydettiğiniz profiller otomatik olarak buraya eklenir.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                cloudList.forEach { profile ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(VoltCyan.copy(alpha = 0.06f))
+                                            .border(1.dp, VoltCyan.copy(alpha = 0.28f), MaterialTheme.shapes.medium)
+                                            .clickable { onLoadCloudProfile(profile) }
+                                            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+                                            .testTag("cloud_profile_${profile.id}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDone,
+                                            contentDescription = null,
+                                            tint = VoltCyan,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = profile.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text = "${profile.targetHz} Hz · FPP -%${profile.fppReductionPct} · Dürbün -%${profile.scopeReductionPct}" +
+                                                    if (profile.gyroBoost500) " · %${profile.gyroBoostTarget} Jiro" else "",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDeleteCloudProfile(profile.id) },
+                                            modifier = Modifier.testTag("delete_cloud_profile_${profile.id}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Bulut profilini sil",
+                                                tint = SignalCoral,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.savedProfiles.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onSyncAllToCloud,
+                        enabled = !isCloudSyncing,
+                        border = BorderStroke(1.dp, VoltCyan.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = VoltCyan),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("sync_all_profiles_button"),
+                    ) {
+                        Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Yerel Profilleri Buluta Yedekle", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
         item {
             TacticalCard {
                 SectionHeader(
-                    title = "Kayıtlı Profillerim",
+                    title = "Kayıtlı Profillerim (Cihaz)",
                     subtitle = "${state.savedProfiles.size} özel profil cihazda saklanıyor",
                 )
                 Spacer(modifier = Modifier.height(10.dp))
