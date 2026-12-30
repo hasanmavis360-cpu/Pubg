@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">TaktikHz</string>
+    <string name="app_subtitle">Hz · FPS Sabitleyici &amp; Hassasiyet</string>
+    <string name="nav_dashboard">Kontrol</string>
+    <string name="nav_sensitivity">Hassasiyet</string>
+    <string name="nav_lab">Test Alanı</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="hero_badge_safe">BAN RİSKİ YOK</string>
+    <string name="hero_banner_cd">Taktik telemetri arka plan görseli</string>
+    <string name="action_copy">Kopyala</string>
+    <string name="action_share">Paylaş</string>
+    <string name="action_apply">Uygula</string>
+    <string name="action_reset">Sıfırla</string>
+    <string name="action_save">Kaydet</string>
+    <string name="action_delete">Sil</string>
+    <string name="action_open_settings">Aç</string>
+    <string name="action_launch_pubg">PUBG Başlat</string>
+    <string name="pubg_not_installed">PUBG Mobile cihazda bulunamadı</string>
+    <string name="settings_unavailable">Bu ayar ekranı bu cihazda açılamadı</string>
+    <string name="copied_to_clipboard">Hassasiyet ayarları panoya kopyalandı</string>
+</resources>

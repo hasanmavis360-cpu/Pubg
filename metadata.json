@@ -1,0 +1,6 @@
+{
+  "name": "TaktikHz",
+  "description": "Ekran yenileme hızı (Hz), FPS sabitleme, kasma önleme optimizasyonları ve 1. şahıs / dürbün hassasiyet azaltıcı aracı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
